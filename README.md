@@ -9,6 +9,7 @@ A university Artificial Intelligence semester project built with Python 3 and Py
 In **TITAN: Deep Dive**, the player pilots an experimental submarine through a dark underwater trench to explore hidden pathways using sonar, collect research data, evade underwater predators, manage battery, oxygen, and hull integrity, rescue stranded researchers, and return to the extraction point.
 
 The game will feature three levels:
+
 1. Shallow Descent
 2. Abyssal Trench
 3. Collapsed Research Zone

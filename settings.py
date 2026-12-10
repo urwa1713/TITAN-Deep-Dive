@@ -65,6 +65,19 @@ SUBTEXT_COLOR = (135, 178, 214)      # Muted secondary label text
 ACCENT_COLOR = (56, 189, 248)        # Cyan-blue underwater accent
 
 # ---------------------------------------------------------------------------
+# Official TITAN Shared UI Colour Palette & Typography Standard
+# ---------------------------------------------------------------------------
+UI_TITLE_TEXT = (220, 235, 232)      # #DCEBE8 - Ice Mist (main headings, level titles)
+UI_PRIMARY_TEXT = (220, 235, 232)    # #DCEBE8 - Ice Mist (primary labels, button text)
+UI_BODY_TEXT = (183, 210, 203)       # #B7D2CB - Pale Seafoam (descriptions, subtitles, hints)
+UI_SECONDARY_TEXT = (183, 210, 203)  # #B7D2CB - Pale Seafoam (supporting info, secondary text)
+UI_HOVER_ACCENT = (104, 183, 167)    # #68B7A7 - Sea-Glass Teal (hover, focus, selected, badges)
+UI_HOVER_GLOW = (104, 183, 167)      # #68B7A7 - Soft low-opacity hover/focus glow
+UI_MUTED_BORDER = (110, 124, 128)    # #6E7C80 - Ocean Slate (normal card & button borders)
+UI_LOCKED = (110, 124, 128)          # #6E7C80 - Ocean Slate (locked status & disabled controls)
+UI_PANEL = (28, 58, 74)              # #1C3A4A - Deep Teal (transparent cards, panels, buttons)
+
+# ---------------------------------------------------------------------------
 # Typography / Font Settings
 # ---------------------------------------------------------------------------
 FONT_FAMILY = "consolas"

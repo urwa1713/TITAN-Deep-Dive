@@ -1,88 +1,130 @@
 """
 Entry point for TITAN: Deep Dive.
 
-Initializes Pygame, creates the game window, and runs the main game loop
-for the Stage 1 foundation.
+Initializes Pygame, configures the window and ScreenManager, registers
+screens, and runs the main game loop.
 """
 
-import ctypes
 import sys
 import pygame
 
 import settings
-from utils.drawing import (
-    draw_background,
-    draw_header,
-    draw_map_grid,
-    draw_reserved_hud_area,
-)
-from utils.helpers import load_font
-
-
-def enable_windows_dpi_awareness() -> None:
-    """
-    Prevent Windows DPI scaling from enlarging and clipping the 1200x800
-    window on high-DPI displays.
-    """
-    if sys.platform != "win32":
-        return
-    try:
-        ctypes.windll.shcore.SetProcessDpiAwareness(1)
-    except Exception:
-        try:
-            ctypes.windll.user32.SetProcessDPIAware()
-        except Exception:
-            pass
+from screens.architect_mode import ArchitectModeScreen
+from screens.gameplay import GameplayScreen
+from screens.how_to_play import HowToPlayScreen
+from screens.level_select import LevelSelectionScreen
+from screens.menu import MainMenuScreen
+from screens.result_screen import ResultScreen
+from screens.screen_manager import ScreenManager
+from utils.display import DisplayManager, enable_windows_dpi_awareness
 
 
 class TitanGame:
-    """Main application class managing the Pygame window and game loop."""
+    """Main application class managing the Pygame window, ScreenManager, and loop."""
 
-    def __init__(self) -> None:
-        """Initialize Pygame, window surface, clock, and fonts."""
+    def __init__(self, start_maximized: bool = True) -> None:
+        """Initialize Pygame, window surface, clock, and screen manager."""
         enable_windows_dpi_awareness()
         pygame.init()
         pygame.display.set_caption(settings.WINDOW_TITLE)
 
-        self.screen = pygame.display.set_mode(
+        self.display_manager = DisplayManager()
+        self.screen = self.display_manager.create_window(start_maximized=start_maximized)
+        self._virtual_surface = pygame.Surface(
             (settings.WINDOW_WIDTH, settings.WINDOW_HEIGHT)
         )
         self.clock = pygame.time.Clock()
         self.running = True
 
-        self.title_font = load_font(
-            settings.FONT_FAMILY, settings.TITLE_FONT_SIZE, bold=True
+        self.screen_manager = ScreenManager()
+        self.screen_manager.on_resize(*self.screen.get_size())
+        self.screen_manager.add_screen("menu", MainMenuScreen(self.screen_manager))
+        self.screen_manager.add_screen(
+            "level_select", LevelSelectionScreen(self.screen_manager)
         )
-        self.subtitle_font = load_font(
-            settings.FONT_FAMILY, settings.SUBTITLE_FONT_SIZE, bold=False
+        self.screen_manager.add_screen(
+            "how_to_play", HowToPlayScreen(self.screen_manager)
         )
+        self.screen_manager.add_screen(
+            "architect_mode", ArchitectModeScreen(self.screen_manager)
+        )
+        self.screen_manager.add_screen(
+            "gameplay", GameplayScreen(self.screen_manager)
+        )
+        self.screen_manager.add_screen(
+            "result", ResultScreen(self.screen_manager)
+        )
+        self.screen_manager.set_screen("menu")
+
+    def toggle_fullscreen(self) -> None:
+        """Toggle F11 fullscreen mode and update active layout dimensions."""
+        self.screen = self.display_manager.toggle_fullscreen()
+        self.screen_manager.on_resize(*self.screen.get_size())
+
+    def _translate_event_for_screen(self, event: pygame.event.Event) -> pygame.event.Event:
+        """Map mouse coordinates to virtual 1200x800 when displaying fixed-canvas screens."""
+        cur = self.screen_manager.current_screen
+        if cur is not None and cur.supports_native_resize:
+            return event
+        win_size = self.screen.get_size()
+        if win_size == (settings.WINDOW_WIDTH, settings.WINDOW_HEIGHT):
+            return event
+        if event.type in (
+            pygame.MOUSEMOTION,
+            pygame.MOUSEBUTTONDOWN,
+            pygame.MOUSEBUTTONUP,
+        ):
+            mapped = self.display_manager.map_mouse_to_virtual(event.pos, win_size)
+            attrs = event.dict.copy()
+            attrs["pos"] = mapped
+            return pygame.event.Event(event.type, attrs)
+        return event
 
     def handle_events(self) -> None:
-        """Process all pending Pygame events."""
+        """Process global display/quit events and forward input to the active screen."""
         for event in pygame.event.get():
             if event.type == pygame.QUIT:
                 self.running = False
+                return
+            if event.type == pygame.KEYDOWN and event.key == pygame.K_F11:
+                self.toggle_fullscreen()
+                continue
+            if event.type == pygame.VIDEORESIZE:
+                self.screen = self.display_manager.handle_resize(event.w, event.h)
+                self.screen_manager.on_resize(*self.screen.get_size())
+                continue
+            self.screen_manager.handle_event(self._translate_event_for_screen(event))
 
-    def update(self) -> None:
-        """Update the current game state (reserved for future stages)."""
-        pass
+    def update(self, delta_time: float) -> None:
+        """Update the active screen and check for requested application exit."""
+        self.screen_manager.update(delta_time)
+        if self.screen_manager.should_quit:
+            self.running = False
 
     def draw(self) -> None:
-        """Render the current frame to the display surface."""
-        draw_background(self.screen)
-        draw_header(self.screen, self.title_font, self.subtitle_font)
-        draw_map_grid(self.screen)
-        draw_reserved_hud_area(self.screen)
+        """Render the active screen cleanly onto the display surface."""
+        cur = self.screen_manager.current_screen
+        if (cur is not None and cur.supports_native_resize) or self.screen.get_size() == (
+            settings.WINDOW_WIDTH,
+            settings.WINDOW_HEIGHT,
+        ):
+            self.screen_manager.draw(self.screen)
+        else:
+            self.screen_manager.draw(self._virtual_surface)
+            self.display_manager.composite_virtual(self.screen, self._virtual_surface)
         pygame.display.flip()
 
     def run(self) -> None:
         """Run the main game loop and shut down cleanly on exit."""
         try:
             while self.running:
+                # Cap delta_time to avoid large jumps when dragging/pausing the window
+                delta_time = min(self.clock.tick(settings.FPS) / 1000.0, 0.1)
                 self.handle_events()
-                self.update()
+                self.update(delta_time)
+                if not self.running:
+                    break
                 self.draw()
-                self.clock.tick(settings.FPS)
         finally:
             pygame.quit()
 

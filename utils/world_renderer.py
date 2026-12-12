@@ -26,6 +26,27 @@ from utils.environment_effects import UnderwaterEnvironment
 from utils.helpers import get_project_root
 
 
+def is_predator_visible(
+    pred,
+    game_map: GameMap | None,
+    player_pos: tuple[int, int] | None,
+) -> bool:
+    """Return True when a predator is discovered by exploration, sonar, or proximity."""
+    if game_map is None:
+        return False
+    px, py = pred.position
+    if game_map.is_explored(px, py):
+        return True
+    if game_map.sonar_highlighted.get((px, py), 0.0) > 0.0:
+        return True
+    if player_pos is not None:
+        dist = ((px - player_pos[0]) ** 2 + (py - player_pos[1]) ** 2) ** 0.5
+        vis_range = getattr(pred, "lose_interest_range", pred.LOSE_INTEREST_RANGE)
+        if dist <= vis_range:
+            return True
+    return False
+
+
 class WorldRenderer25D:
     """Renders the 2.5D perspective underwater trench, textured props, and submarine."""
 
@@ -251,7 +272,7 @@ class WorldRenderer25D:
         environment.draw_foreground_particles(surface, camera)
 
         if show_tactical_map and game_map is not None:
-            self._draw_tactical_map(surface, game_map, snap)
+            self._draw_tactical_map(surface, game_map, snap, expanded=True)
 
         surface.set_clip(prev_clip)
 
@@ -383,16 +404,7 @@ class WorldRenderer25D:
         snap: GameplaySnapshot,
     ) -> None:
         """Project predator creature onto the 2.5D scene when within sight or sonar."""
-        if game_map is None:
-            return
-        px, py = pred.position
-        explored = game_map.is_explored(px, py)
-        sonar_ttl = game_map.sonar_highlighted.get((px, py), 0.0)
-        near_player = False
-        if snap.player_pos is not None:
-            dist = ((px - snap.player_pos[0]) ** 2 + (py - snap.player_pos[1]) ** 2) ** 0.5
-            near_player = dist <= pred.LOSE_INTEREST_RANGE
-        if not (explored or sonar_ttl > 0.0 or near_player):
+        if not is_predator_visible(pred, game_map, snap.player_pos):
             return
 
         wx, _, wz = camera.grid_to_world(pred.visual_col, pred.visual_row, 0.0)
@@ -767,21 +779,56 @@ class WorldRenderer25D:
         surface: pygame.Surface,
         game_map: GameMap,
         snap: GameplaySnapshot,
+        expanded: bool = False,
     ) -> None:
-        """Draw compact M-toggle tactical grid map adapting cleanly to any map size."""
-        pad = 10
-        max_w = min(260, max(120, self.viewport_rect.width - 36))
-        max_h = min(200, max(100, self.viewport_rect.height - 48))
+        """Draw tactical grid map and complete legend adapting cleanly to any map size."""
+        pad = 12 if expanded else 10
+        legend_font = pygame.font.Font(None, 16 if expanded else 14)
 
-        # Fit whole map when possible; switch to player-centered radar window for huge maps
-        cell = min(9, (max_w - pad * 2) // max(1, game_map.columns), (max_h - pad * 2) // max(1, game_map.rows))
+        if expanded:
+            legend_items = (
+                ("PLAYER", settings.UI_PRIMARY_TEXT, "circle"),
+                ("ROCK/WALL", (56, 76, 88), "square"),
+                ("DATA", settings.UI_HOVER_ACCENT, "square"),
+                ("RESEARCHER", (138, 214, 236), "square"),
+                ("HAZARD", (228, 152, 68), "hazard"),
+                ("EXTRACTION", (130, 210, 195), "ring"),
+                ("PREDATOR", (216, 108, 96), "circle"),
+                ("UNEXPLORED", (12, 26, 36), "square"),
+            )
+            max_w = min(540, max(240, self.viewport_rect.width - 40))
+            max_h = min(400, max(180, self.viewport_rect.height - 60))
+            max_cell = 11
+            min_panel_w = 340
+        else:
+            legend_items = (
+                ("PLY", settings.UI_PRIMARY_TEXT, "circle"),
+                ("ROCK", (56, 76, 88), "square"),
+                ("DATA", settings.UI_HOVER_ACCENT, "square"),
+                ("CREW", (138, 214, 236), "square"),
+                ("HAZ", (228, 152, 68), "hazard"),
+                ("EXT", (130, 210, 195), "ring"),
+                ("PRED", (216, 108, 96), "circle"),
+                ("FOG", (12, 26, 36), "square"),
+            )
+            max_w = min(260, max(160, self.viewport_rect.width - 28))
+            max_h = min(210, max(130, self.viewport_rect.height - 44))
+            max_cell = 9
+            min_panel_w = 228
+
+        grid_budget_h = max(60, max_h - 40)
+        cell = min(
+            max_cell,
+            (max_w - pad * 2) // max(1, game_map.columns),
+            grid_budget_h // max(1, game_map.rows),
+        )
         if cell >= 4:
             c0, c1 = 0, game_map.columns
             r0, r1 = 0, game_map.rows
         else:
-            cell = 7
+            cell = 7 if expanded else 6
             view_cols = max(12, (max_w - pad * 2) // cell)
-            view_rows = max(10, (max_h - pad * 2) // cell)
+            view_rows = max(10, grid_budget_h // cell)
             px, py = snap.player_pos or (game_map.columns // 2, game_map.rows // 2)
             c0 = max(0, min(max(0, game_map.columns - view_cols), px - view_cols // 2))
             c1 = min(game_map.columns, c0 + view_cols)
@@ -790,23 +837,52 @@ class WorldRenderer25D:
 
         vis_cols = max(1, c1 - c0)
         vis_rows = max(1, r1 - r0)
-        mw = vis_cols * cell + pad * 2
-        legend_h = 24
-        mh = vis_rows * cell + pad * 2 + legend_h
+        grid_w = vis_cols * cell
+        grid_h = vis_rows * cell
+        mw = max(min_panel_w, grid_w + pad * 2)
+        grid_x0 = (mw - grid_w) // 2
+
+        # Wrap legend items cleanly into rows that fit inside mw - pad * 2
+        rendered_legend = [
+            (label, color, shape, legend_font.render(label, True, settings.UI_BODY_TEXT))
+            for label, color, shape in legend_items
+        ]
+        legend_rows: list[list[tuple[str, tuple[int, int, int], str, pygame.Surface]]] = [[]]
+        row_x = pad
+        item_gap = 10 if expanded else 8
+        for entry in rendered_legend:
+            item_w = 11 + entry[3].get_width() + item_gap
+            if legend_rows[-1] and row_x + item_w - item_gap > mw - pad:
+                legend_rows.append([])
+                row_x = pad
+            legend_rows[-1].append(entry)
+            row_x += item_w
+
+        row_h = 16 if expanded else 14
+        legend_h = len(legend_rows) * row_h + 10
+        mh = pad + grid_h + 8 + legend_h
         mx = self.viewport_rect.x + 14
         my = self.viewport_rect.y + 14
 
-        pred_coords = tuple(p.position for p in snap.predators)
+        visible_pred_coords = tuple(
+            p.position
+            for p in snap.predators
+            if is_predator_visible(p, game_map, snap.player_pos)
+        )
+        sonar_keys = tuple(sorted(game_map.sonar_highlighted.keys()))
         cache_key = (
+            expanded,
             c0,
             c1,
             r0,
             r1,
             cell,
+            mw,
             len(game_map.explored),
+            sonar_keys,
             snap.player_pos,
             snap.player_facing,
-            pred_coords,
+            visible_pred_coords,
             snap.can_extract,
             snap.research_data_collected,
             snap.researchers_rescued,
@@ -816,44 +892,53 @@ class WorldRenderer25D:
             return
 
         panel = pygame.Surface((mw, mh), pygame.SRCALPHA)
-        pygame.draw.rect(panel, (*settings.UI_PANEL, 200), (0, 0, mw, mh), border_radius=12)
+        pygame.draw.rect(panel, (*settings.UI_PANEL, 212), (0, 0, mw, mh), border_radius=12)
         pygame.draw.rect(
-            panel, (*settings.UI_HOVER_ACCENT, 195), (0, 0, mw, mh), width=1, border_radius=12
+            panel, (*settings.UI_HOVER_ACCENT, 200), (0, 0, mw, mh), width=1, border_radius=12
         )
 
         for r in range(r0, r1):
             for c in range(c0, c1):
                 rect = pygame.Rect(
-                    pad + (c - c0) * cell, pad + (r - r0) * cell, max(1, cell - 1), max(1, cell - 1)
+                    grid_x0 + (c - c0) * cell,
+                    pad + (r - r0) * cell,
+                    max(1, cell - 1),
+                    max(1, cell - 1),
                 )
                 explored = game_map.is_explored(c, r)
+                sonar_lit = game_map.sonar_highlighted.get((c, r), 0.0) > 0.0
                 val = game_map.get_cell(c, r)
-                if not explored and val != CELL_EXTRACTION:
-                    pygame.draw.rect(panel, (8, 18, 26, 210), rect)
+                if not (explored or sonar_lit) and val != CELL_EXTRACTION:
+                    pygame.draw.rect(panel, (12, 26, 36, 220), rect)
                 elif val == CELL_ROCK:
-                    pygame.draw.rect(panel, (56, 76, 88, 235), rect)
+                    pygame.draw.rect(panel, (56, 76, 88, 240), rect)
+                elif val == CELL_HAZARD:
+                    pygame.draw.rect(panel, (228, 152, 68, 240), rect)
+                    if rect.width >= 4:
+                        pygame.draw.circle(panel, (255, 228, 175), rect.center, max(1, rect.width // 4))
                 elif val == CELL_DATA:
                     pygame.draw.rect(panel, settings.UI_HOVER_ACCENT, rect)
                 elif val == CELL_RESEARCHER:
-                    pygame.draw.rect(panel, settings.UI_PRIMARY_TEXT, rect)
+                    pygame.draw.rect(panel, (138, 214, 236), rect)
                 elif val == CELL_EXTRACTION:
                     pygame.draw.rect(panel, (130, 210, 195), rect)
+                    if snap.can_extract and rect.width >= 4:
+                        pygame.draw.rect(panel, settings.UI_PRIMARY_TEXT, rect, width=1)
                 else:
                     pygame.draw.rect(panel, (20, 48, 62, 180), rect)
 
-        for pc, pr in pred_coords:
+        for pc, pr in visible_pred_coords:
             if c0 <= pc < c1 and r0 <= pr < r1:
-                pygame.draw.circle(
-                    panel,
-                    (205, 110, 100),
-                    (pad + (pc - c0) * cell + cell // 2, pad + (pr - r0) * cell + cell // 2),
-                    max(2, cell // 3),
-                )
+                px_c = grid_x0 + (pc - c0) * cell + cell // 2
+                py_c = pad + (pr - r0) * cell + cell // 2
+                rad = max(2, cell // 2)
+                pygame.draw.circle(panel, (216, 108, 96), (px_c, py_c), rad)
+                pygame.draw.circle(panel, (255, 210, 200), (px_c, py_c), rad, 1)
 
         if snap.player_pos is not None:
             pc, pr = snap.player_pos
             if c0 <= pc < c1 and r0 <= pr < r1:
-                px = pad + (pc - c0) * cell + cell // 2
+                px = grid_x0 + (pc - c0) * cell + cell // 2
                 py = pad + (pr - r0) * cell + cell // 2
                 pygame.draw.circle(
                     panel,
@@ -870,20 +955,26 @@ class WorldRenderer25D:
                     max(1, cell // 5),
                 )
 
-        legend_y = mh - legend_h + 7
-        legend_font = pygame.font.Font(None, 16)
-        legend_items = (
-            ("PLAYER", settings.UI_PRIMARY_TEXT),
-            ("DATA", settings.UI_HOVER_ACCENT),
-            ("THREAT", (216, 108, 96)),
-            ("WALL", (56, 76, 88)),
-        )
-        legend_x = pad
-        for label, color in legend_items:
-            pygame.draw.circle(panel, color, (legend_x + 4, legend_y + 5), 3)
-            text = legend_font.render(label, True, settings.UI_BODY_TEXT)
-            panel.blit(text, (legend_x + 10, legend_y))
-            legend_x += 10 + text.get_width() + 12
+        legend_start_y = pad + grid_h + 7
+        for r_idx, l_row in enumerate(legend_rows):
+            ly = legend_start_y + r_idx * row_h
+            lx = pad
+            for _, color, shape, text_surf in l_row:
+                cy = ly + text_surf.get_height() // 2
+                if shape == "circle":
+                    pygame.draw.circle(panel, color, (lx + 4, cy), 3)
+                elif shape == "hazard":
+                    pygame.draw.polygon(
+                        panel,
+                        color,
+                        [(lx + 4, cy - 4), (lx + 8, cy + 3), (lx, cy + 3)],
+                    )
+                elif shape == "ring":
+                    pygame.draw.circle(panel, color, (lx + 4, cy), 4, 1)
+                else:
+                    pygame.draw.rect(panel, color, pygame.Rect(lx + 1, cy - 3, 6, 6))
+                panel.blit(text_surf, (lx + 11, ly))
+                lx += 11 + text_surf.get_width() + item_gap
 
         self._tactical_cache_key = cache_key
         self._tactical_cache_surf = panel.convert_alpha() if pygame.display.get_surface() else panel

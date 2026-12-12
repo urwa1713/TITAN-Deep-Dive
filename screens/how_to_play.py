@@ -331,9 +331,17 @@ class HowToPlayScreen(BaseScreen):
             ),
         )
 
-    def draw(self, surface: pygame.Surface) -> None:
-        """Render the complete How to Play screen."""
-        surface.blit(self._background_surface, (0, 0))
+    def draw_background(self, surface: pygame.Surface) -> bool:
+        """Render cover-fitted underwater background across the full surface."""
+        size = surface.get_size()
+        if size == (settings.WINDOW_WIDTH, settings.WINDOW_HEIGHT):
+            surface.blit(self._background_surface, (0, 0))
+        else:
+            surface.blit(load_underwater_background(veil_alpha=126, size=size), (0, 0))
+        return True
+
+    def draw_foreground(self, surface: pygame.Surface) -> None:
+        """Render How to Play header, briefing cards, buttons, and footer."""
         draw_screen_header(
             surface,
             self.fonts["header"],
@@ -352,3 +360,8 @@ class HowToPlayScreen(BaseScreen):
         for btn in self.buttons:
             btn.draw(surface)
         self._draw_footer_hint(surface)
+
+    def draw(self, surface: pygame.Surface) -> None:
+        """Render the complete How to Play screen."""
+        self.draw_background(surface)
+        self.draw_foreground(surface)

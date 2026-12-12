@@ -244,9 +244,17 @@ class ResultScreen(BaseScreen):
             rows.append(("Mission Score", str(self.score)))
         return rows
 
-    def draw(self, surface: pygame.Surface) -> None:
-        """Render the Mission Result screen."""
-        surface.blit(self._background_surface, (0, 0))
+    def draw_background(self, surface: pygame.Surface) -> bool:
+        """Render cover-fitted underwater background across the full surface."""
+        size = surface.get_size()
+        if size == (settings.WINDOW_WIDTH, settings.WINDOW_HEIGHT):
+            surface.blit(self._background_surface, (0, 0))
+        else:
+            surface.blit(load_underwater_background(veil_alpha=132, size=size), (0, 0))
+        return True
+
+    def draw_foreground(self, surface: pygame.Surface) -> None:
+        """Render the Mission Result statistics card and action buttons."""
         center_x = settings.WINDOW_WIDTH // 2
         pulse = 0.5 + 0.5 * pygame.math.Vector2(
             1.0, 0.0
@@ -379,3 +387,8 @@ class ResultScreen(BaseScreen):
                 centerx=center_x, bottom=settings.WINDOW_HEIGHT - 12
             ),
         )
+
+    def draw(self, surface: pygame.Surface) -> None:
+        """Render the complete Mission Result screen."""
+        self.draw_background(surface)
+        self.draw_foreground(surface)

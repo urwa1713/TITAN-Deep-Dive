@@ -31,7 +31,8 @@ class TitanGame:
         self.display_manager = DisplayManager()
         self.screen = self.display_manager.create_window(start_maximized=start_maximized)
         self._virtual_surface = pygame.Surface(
-            (settings.WINDOW_WIDTH, settings.WINDOW_HEIGHT)
+            (settings.WINDOW_WIDTH, settings.WINDOW_HEIGHT),
+            pygame.SRCALPHA,
         )
         self.clock = pygame.time.Clock()
         self.running = True
@@ -74,7 +75,14 @@ class TitanGame:
             pygame.MOUSEBUTTONDOWN,
             pygame.MOUSEBUTTONUP,
         ):
-            mapped = self.display_manager.map_mouse_to_virtual(event.pos, win_size)
+            align = (
+                getattr(cur, "ui_horizontal_align", "center")
+                if cur is not None
+                else "center"
+            )
+            mapped = self.display_manager.map_mouse_to_virtual(
+                event.pos, win_size, horizontal_align=align
+            )
             attrs = event.dict.copy()
             attrs["pos"] = mapped
             return pygame.event.Event(event.type, attrs)
@@ -104,11 +112,22 @@ class TitanGame:
     def draw(self) -> None:
         """Render the active screen cleanly onto the display surface."""
         cur = self.screen_manager.current_screen
-        if (cur is not None and cur.supports_native_resize) or self.screen.get_size() == (
+        win_size = self.screen.get_size()
+        if (cur is not None and cur.supports_native_resize) or win_size == (
             settings.WINDOW_WIDTH,
             settings.WINDOW_HEIGHT,
         ):
             self.screen_manager.draw(self.screen)
+        elif cur is not None and cur.draw_background(self.screen):
+            self._virtual_surface.fill((0, 0, 0, 0))
+            cur.draw_foreground(self._virtual_surface)
+            align = getattr(cur, "ui_horizontal_align", "center")
+            self.display_manager.composite_virtual(
+                self.screen,
+                self._virtual_surface,
+                horizontal_align=align,
+                draw_backdrop=False,
+            )
         else:
             self.screen_manager.draw(self._virtual_surface)
             self.display_manager.composite_virtual(self.screen, self._virtual_surface)

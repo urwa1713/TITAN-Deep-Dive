@@ -12,11 +12,13 @@ import time
 from dataclasses import dataclass, field
 from typing import Any, Callable
 
+from algorithms.bfs import bfs
+from algorithms.dijkstra import dijkstra
 from game.map import GameMap
 from game.map_generator import generate_level_map
 from game.missions import MissionManager
 from game.player import PlayerSubmarine
-from game.predator import Predator
+from game.predator import Predator, aggregate_threat_status
 from game.resources import ResourceManager
 from game.sonar import SonarSystem
 
@@ -314,6 +316,39 @@ class GameplayAdapter:
         ("predator", "game.predator"),
     )
 
+    _LEVEL_PREDATOR_PROFILES: dict[int, dict[str, float]] = {
+        1: {
+            "detection_range": 4.5,
+            "lose_interest_range": 6.5,
+            "attack_range": 1.1,
+            "patrol_step_interval": 0.90,
+            "chase_step_interval": 0.60,
+            "attack_cooldown": 2.0,
+            "spawn_grace_seconds": 4.0,
+            "attack_damage": 12.0,
+        },
+        2: {
+            "detection_range": 5.0,
+            "lose_interest_range": 7.5,
+            "attack_range": 1.1,
+            "patrol_step_interval": 0.80,
+            "chase_step_interval": 0.52,
+            "attack_cooldown": 1.8,
+            "spawn_grace_seconds": 3.5,
+            "attack_damage": 16.0,
+        },
+        3: {
+            "detection_range": 5.5,
+            "lose_interest_range": 8.0,
+            "attack_range": 1.1,
+            "patrol_step_interval": 0.75,
+            "chase_step_interval": 0.48,
+            "attack_cooldown": 1.7,
+            "spawn_grace_seconds": 3.0,
+            "attack_damage": 18.0,
+        },
+    }
+
     def __init__(self, level_id: int = 1, level_name: str = "SHALLOW DESCENT") -> None:
         """Initialize all playable game subsystems for the chosen level."""
         self.level_id = level_id
@@ -326,14 +361,25 @@ class GameplayAdapter:
         self.missions: MissionManager = MissionManager(self.game_map)
         self.sonar: SonarSystem = SonarSystem()
         self.player: PlayerSubmarine = PlayerSubmarine(self.game_map.start_pos)
-        self.predators: list[Predator] = [
-            Predator(route) for route in self.game_map.predator_patrols
-        ]
+        self.predators: list[Predator] = self._build_predators()
 
         self._feedback_message: str = ""
         self._feedback_timer: float = 0.0
         self._outcome: str | None = None
         self._failure_reason: str | None = None
+        self._guidance_cache_key: Any = None
+        self._guidance_cache_val: tuple[str | None, str | None, int | None] = (
+            None,
+            None,
+            None,
+        )
+
+    def _build_predators(self) -> list[Predator]:
+        """Create predators tuned to the current level difficulty."""
+        profile = self._LEVEL_PREDATOR_PROFILES.get(self.level_id, {})
+        return [
+            Predator(route, **profile) for route in self.game_map.predator_patrols
+        ]
 
     def reset(self, level_id: int | None = None, level_name: str | None = None) -> None:
         """Regenerate the map and reset player, resources, missions, sonar, and predators."""
@@ -347,11 +393,13 @@ class GameplayAdapter:
         self.missions.reset(self.game_map)
         self.sonar.reset()
         self.player.reset(self.game_map.start_pos)
-        self.predators = [Predator(route) for route in self.game_map.predator_patrols]
+        self.predators = self._build_predators()
         self._feedback_message = ""
         self._feedback_timer = 0.0
         self._outcome = None
         self._failure_reason = None
+        self._guidance_cache_key = None
+        self._guidance_cache_val = (None, None, None)
 
     def _set_feedback(self, message: str, duration: float = 2.6) -> None:
         """Display a brief gameplay feedback toast."""
@@ -374,48 +422,94 @@ class GameplayAdapter:
         return "HERE"
 
     def _get_next_objective(self) -> tuple[str | None, str | None, int | None]:
-        """Find the nearest known, incomplete objective without exposing hidden targets."""
+        """Find nearest navigable known objective via Dijkstra/BFS without exposing hidden targets."""
         player_pos = self.player.position
-        known_data = []
-        known_researchers = []
+        candidates: list[tuple[str, GridCoord]] = []
 
         if not self.missions.can_extract():
             for coord in self.game_map.data_positions:
                 if coord in self.missions.collected_data:
                     continue
-                explored = self.game_map.is_explored(*coord)
-                highlighted = self.game_map.sonar_highlighted.get(coord, 0.0) > 0.0
-                if explored or highlighted:
-                    known_data.append(("RESEARCH DATA", coord))
+                if (
+                    self.game_map.is_explored(*coord)
+                    or self.game_map.sonar_highlighted.get(coord, 0.0) > 0.0
+                ):
+                    candidates.append(("RESEARCH DATA", coord))
 
             for coord in self.game_map.researcher_positions:
                 if coord in self.missions.rescued_researchers:
                     continue
-                explored = self.game_map.is_explored(*coord)
-                highlighted = self.game_map.sonar_highlighted.get(coord, 0.0) > 0.0
-                if explored or highlighted:
-                    known_researchers.append(("STRANDED RESEARCHER", coord))
+                if (
+                    self.game_map.is_explored(*coord)
+                    or self.game_map.sonar_highlighted.get(coord, 0.0) > 0.0
+                ):
+                    candidates.append(("STRANDED RESEARCHER", coord))
         else:
             extraction = self.game_map.extraction_pos
-            explored = self.game_map.is_explored(*extraction)
-            if explored:
-                known_data.append(("EXTRACTION POINT", extraction))
+            if (
+                self.game_map.is_explored(*extraction)
+                or self.game_map.sonar_highlighted.get(extraction, 0.0) > 0.0
+            ):
+                candidates.append(("EXTRACTION POINT", extraction))
 
-        known = known_data if known_data else known_researchers
-        if not known:
+        if not candidates:
+            self._guidance_cache_key = None
+            self._guidance_cache_val = (None, None, None)
             return (None, None, None)
 
-        label, target = min(
-            known,
-            key=lambda item: abs(item[1][0] - player_pos[0])
-            + abs(item[1][1] - player_pos[1]),
+        cache_key = (
+            player_pos,
+            self.missions.can_extract(),
+            tuple(sorted(self.missions.collected_data)),
+            tuple(sorted(self.missions.rescued_researchers)),
+            tuple(candidates),
+            len(self.game_map.explored),
         )
-        distance = abs(target[0] - player_pos[0]) + abs(target[1] - player_pos[1])
-        return (
-            label,
-            self._direction_label(player_pos, target),
-            distance,
-        )
+        if cache_key == self._guidance_cache_key:
+            return self._guidance_cache_val
+
+        best_choice: tuple[float, int, str, str, int] | None = None
+        for label, target in candidates:
+            result = dijkstra(self.game_map.grid, player_pos, target)
+            path = result.get("path", [])
+            cost = result.get("cost")
+            if not result.get("found") or not path:
+                bfs_res = bfs(self.game_map.grid, player_pos, target)
+                if bfs_res.get("found") and bfs_res.get("path"):
+                    path = bfs_res["path"]
+                    cost = float(len(path) - 1)
+                else:
+                    continue
+
+            steps = max(0, len(path) - 1)
+            route_cost = float(cost) if cost is not None else float(steps)
+            direction = (
+                "HERE"
+                if steps == 0
+                else self._direction_label(player_pos, path[1])
+            )
+            score_tuple = (route_cost, steps, label, direction, steps)
+            if best_choice is None or (route_cost, steps) < (best_choice[0], best_choice[1]):
+                best_choice = score_tuple
+
+        if best_choice is None:
+            fallback_label, _ = min(
+                candidates,
+                key=lambda item: abs(item[1][0] - player_pos[0])
+                + abs(item[1][1] - player_pos[1]),
+            )
+            value: tuple[str | None, str | None, int | None] = (
+                fallback_label,
+                "NO ROUTE",
+                None,
+            )
+        else:
+            _, _, best_label, best_dir, best_steps = best_choice
+            value = (best_label, best_dir, best_steps)
+
+        self._guidance_cache_key = cache_key
+        self._guidance_cache_val = value
+        return value
 
     def handle_event(self, event: Any) -> None:
         """Forward keydown events to player movement, interaction, and sonar."""
@@ -490,12 +584,9 @@ class GameplayAdapter:
 
     def get_snapshot(self) -> GameplaySnapshot:
         """Return current live gameplay state for GameplayScreen rendering and HUD."""
-        threat_text = "PATROL SECTOR CLEAR"
-        threat_danger = False
-        if self.predators:
-            threat_text, threat_danger = self.predators[0].get_threat_status(
-                self.player.position
-            )
+        _, _, threat_text, threat_danger, _ = aggregate_threat_status(
+            self.predators, self.player.position
+        )
         next_label, next_direction, next_distance = self._get_next_objective()
 
         return GameplaySnapshot(

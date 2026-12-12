@@ -46,12 +46,25 @@ def wrap_text(font: pygame.font.Font, text: str, max_width: int) -> list[str]:
     return lines
 
 
-def load_underwater_background(veil_alpha: int = 122) -> pygame.Surface:
+_BG_SURFACE_CACHE: dict[tuple[tuple[int, int], int], pygame.Surface] = {}
+
+
+def load_underwater_background(
+    veil_alpha: int = 122,
+    size: tuple[int, int] | None = None,
+) -> pygame.Surface:
     """
     Load assets/images/main_menu_background.jpeg with Pillow, cover-fit it
-    proportionally to the 1200x800 display using LANCZOS, and apply a subtle
-    dark translucent veil for readable glass overlays.
+    proportionally to target size using LANCZOS (center-cropped), cache by size,
+    and apply a subtle dark translucent veil for readable glass overlays.
     """
+    target_size = size or (settings.WINDOW_WIDTH, settings.WINDOW_HEIGHT)
+    target_size = (max(1, int(target_size[0])), max(1, int(target_size[1])))
+    cache_key = (target_size, int(veil_alpha))
+    cached = _BG_SURFACE_CACHE.get(cache_key)
+    if cached is not None:
+        return cached
+
     image_path = os.path.join(
         get_project_root(), "assets", "images", "main_menu_background.jpeg"
     )
@@ -67,7 +80,7 @@ def load_underwater_background(veil_alpha: int = 122) -> pygame.Surface:
             rgb = img.convert("RGB")
             fitted = ImageOps.fit(
                 rgb,
-                (settings.WINDOW_WIDTH, settings.WINDOW_HEIGHT),
+                target_size,
                 method=Image.Resampling.LANCZOS,
                 centering=(0.5, 0.5),
             )
@@ -83,11 +96,12 @@ def load_underwater_background(veil_alpha: int = 122) -> pygame.Surface:
         )
         raise
 
-    veil = pygame.Surface(
-        (settings.WINDOW_WIDTH, settings.WINDOW_HEIGHT), pygame.SRCALPHA
-    )
+    veil = pygame.Surface(target_size, pygame.SRCALPHA)
     veil.fill((6, 14, 22, veil_alpha))
     bg_surface.blit(veil, (0, 0))
+    if len(_BG_SURFACE_CACHE) >= 16:
+        _BG_SURFACE_CACHE.clear()
+    _BG_SURFACE_CACHE[cache_key] = bg_surface
     return bg_surface
 
 

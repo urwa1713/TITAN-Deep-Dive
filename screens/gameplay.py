@@ -445,30 +445,28 @@ class GameplayScreen(BaseScreen):
             (-1, 0): "HDG W",
         }.get(facing, "HDG N")
 
-    def _derive_threat_badge(self, snap: GameplaySnapshot) -> tuple[str, str, tuple[int, int, int], bool]:
-        """Map actual Predator state across all predators to truthful PUBG-style threat readout."""
-        if not snap.predators:
-            return "CLEAR", "NO HOSTILES", settings.UI_HOVER_ACCENT, False
+    def _derive_threat_badge(
+        self, snap: GameplaySnapshot
+    ) -> tuple[str, str, tuple[int, int, int], bool]:
+        """Map aggregated Predator state across all predators to truthful HUD readout."""
+        from game.predator import aggregate_threat_status
 
-        ppos = snap.player_pos or snap.predators[0].position
-        best = max(
-            snap.predators,
-            key=lambda pr: (
-                bool(pr.last_attack_hit),
-                pr.state == "CHASE",
-                -pr._euclidean_distance(pr.position, ppos),
-            ),
+        ppos = snap.player_pos or (
+            snap.predators[0].position if snap.predators else (0, 0)
         )
-        dist = best._euclidean_distance(best.position, ppos)
-        if self._attack_flash_timer > 0.0 or best.last_attack_hit:
-            return "ATTACKING", f"HULL IMPACT ({dist:.1f}m)", (216, 108, 96), True
-        if best.state == "CHASE":
-            return "CHASING", f"HOSTILE PURSUIT ({dist:.1f}m)", (216, 114, 102), True
-        if dist <= best.LOSE_INTEREST_RANGE:
-            return "DETECTED", f"CONTACT ({dist:.1f}m)", settings.UI_SECONDARY_TEXT, True
-        if best.state == "RETURN":
-            return "PATROL", "RETURNING SECTOR", settings.UI_HOVER_ACCENT, False
-        return "CLEAR", "PATROL CLEAR", settings.UI_HOVER_ACCENT, False
+        tier, detail, _, is_danger, _ = aggregate_threat_status(
+            snap.predators,
+            ppos,
+            attack_flash=self._attack_flash_timer > 0.0,
+        )
+        color_by_tier = {
+            "ATTACKING": (216, 108, 96),
+            "CHASING": (216, 114, 102),
+            "DETECTED": settings.UI_SECONDARY_TEXT,
+            "RETURNING": settings.UI_HOVER_ACCENT,
+            "CLEAR": settings.UI_HOVER_ACCENT,
+        }
+        return tier, detail, color_by_tier[tier], is_danger
 
     def _render_cached(
         self, font_key: str, text: str, color: tuple[int, int, int]
@@ -632,39 +630,59 @@ class GameplayScreen(BaseScreen):
     def _draw_tactical_map_safely(
         self, surface: pygame.Surface, snap: GameplaySnapshot
     ) -> None:
-        """Render M-toggle mini-map safely below the top HUD when enabled."""
+        """Render M-toggle tactical grid map safely below the top HUD when enabled."""
         if not self.show_tactical_map or snap.game_map is None:
             return
-        # Offset world_renderer tactical map cleanly below _hud_bottom
-        orig_y = self.world_renderer.viewport_rect.y
+        # Anchor expanded tactical map cleanly below _hud_bottom
+        orig_rect = self.world_renderer.viewport_rect
         self.world_renderer.viewport_rect = pygame.Rect(
-            0, self._hud_bottom, self._win_size[0], max(200, self._win_size[1] - self._hud_bottom)
+            0, self._hud_bottom, self._win_size[0], max(220, self._win_size[1] - self._hud_bottom - 40)
         )
-        self.world_renderer._draw_tactical_map(surface, snap.game_map, snap)
-        self.world_renderer.viewport_rect = self._viewport_rect
+        self.world_renderer._draw_tactical_map(
+            surface, snap.game_map, snap, expanded=True
+        )
+        self.world_renderer.viewport_rect = orig_rect
 
     def _draw_persistent_minimap(
         self, surface: pygame.Surface, snap: GameplaySnapshot
     ) -> None:
-        """Render a small persistent known-map panel below the top HUD."""
+        """Render a compact persistent known-map panel below the top HUD."""
         if snap.game_map is None:
             return
         orig_rect = self.world_renderer.viewport_rect
         minimap_rect = pygame.Rect(
-            14,
-            self._hud_bottom + 10,
-            min(260, max(220, self._win_size[0] // 5)),
-            min(200, max(150, self._win_size[1] // 5)),
+            0,
+            self._hud_bottom,
+            min(280, max(235, self._win_size[0] // 4)),
+            min(230, max(165, self._win_size[1] // 4)),
         )
         self.world_renderer.viewport_rect = minimap_rect
-        self.world_renderer._draw_tactical_map(surface, snap.game_map, snap)
+        self.world_renderer._draw_tactical_map(
+            surface, snap.game_map, snap, expanded=False
+        )
         self.world_renderer.viewport_rect = orig_rect
 
     def _draw_objective_guidance(
         self, surface: pygame.Surface, snap: GameplaySnapshot
     ) -> None:
-        """Draw real next-objective guidance from known logical map coordinates."""
-        rect = pygame.Rect(14, self._win_size[1] - 150, 318, 72)
+        """Draw route-aware next-objective guidance from discovered map coordinates."""
+        if snap.next_objective_label and snap.next_objective_direction == "NO ROUTE":
+            label = f"NEXT OBJECTIVE: {snap.next_objective_label}"
+            detail = "ROUTE: NO ROUTE (PATH BLOCKED)"
+        elif snap.next_objective_label and snap.next_objective_direction:
+            label = f"NEXT OBJECTIVE: {snap.next_objective_label}"
+            detail = (
+                f"NEXT MOVE: {snap.next_objective_direction}   "
+                f"ROUTE: {snap.next_objective_distance} CELLS"
+            )
+        else:
+            label = "NEXT OBJECTIVE"
+            detail = "NO KNOWN OBJECTIVE. USE SONAR TO EXPLORE."
+
+        label_surf = self._render_cached("card_head", label, settings.UI_HOVER_ACCENT)
+        detail_surf = self._render_cached("card_val", detail, settings.UI_PRIMARY_TEXT)
+        box_w = max(324, max(label_surf.get_width(), detail_surf.get_width()) + 24)
+        rect = pygame.Rect(14, self._win_size[1] - 150, box_w, 72)
         panel = pygame.Surface(rect.size, pygame.SRCALPHA)
         pygame.draw.rect(panel, (*settings.UI_PANEL, 205), panel.get_rect(), border_radius=12)
         pygame.draw.rect(
@@ -674,19 +692,6 @@ class GameplayScreen(BaseScreen):
             width=1,
             border_radius=12,
         )
-
-        if snap.next_objective_label and snap.next_objective_direction:
-            label = f"NEXT OBJECTIVE: {snap.next_objective_label}"
-            detail = (
-                f"DIRECTION: {snap.next_objective_direction}   "
-                f"DISTANCE: {snap.next_objective_distance} CELLS"
-            )
-        else:
-            label = "NEXT OBJECTIVE"
-            detail = "NO KNOWN OBJECTIVE. USE SONAR TO EXPLORE."
-
-        label_surf = self._render_cached("card_head", label, settings.UI_HOVER_ACCENT)
-        detail_surf = self._render_cached("card_val", detail, settings.UI_PRIMARY_TEXT)
         panel.blit(label_surf, (12, 10))
         panel.blit(detail_surf, (12, 34))
         surface.blit(panel, rect.topleft)
@@ -781,12 +786,12 @@ class GameplayScreen(BaseScreen):
         self._draw_top_hud_row1(surface, snap)
         self._draw_top_hud_row2(surface, snap)
 
-        # 2b. Persistent known-terrain minimap and real objective guidance
-        self._draw_persistent_minimap(surface, snap)
+        # 2b. Known-terrain minimap (compact OR expanded when M is toggled) and real objective guidance
+        if self.show_tactical_map:
+            self._draw_tactical_map_safely(surface, snap)
+        else:
+            self._draw_persistent_minimap(surface, snap)
         self._draw_objective_guidance(surface, snap)
-
-        # 3. Optional M tactical grid map anchored safely below top HUD
-        self._draw_tactical_map_safely(surface, snap)
 
         # 4. Contextual interaction prompt pill & compact control footer
         self._draw_bottom_overlays(surface, snap)

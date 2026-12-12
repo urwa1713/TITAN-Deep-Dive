@@ -17,6 +17,7 @@ import settings
 from screens.base_screen import BaseScreen
 from utils.button import Button
 from utils.helpers import get_project_root, load_font
+from utils.ui_theme import load_underwater_background
 
 
 def _lerp_rgba(
@@ -733,9 +734,17 @@ class LevelSelectionScreen(BaseScreen):
         )
         surface.blit(hint_surf, hint_rect)
 
-    def draw(self, surface: pygame.Surface) -> None:
-        """Render the complete Level Selection screen."""
-        surface.blit(self._background_surface, (0, 0))
+    def draw_background(self, surface: pygame.Surface) -> bool:
+        """Render cover-fitted underwater background across the full surface."""
+        size = surface.get_size()
+        if size == (settings.WINDOW_WIDTH, settings.WINDOW_HEIGHT):
+            surface.blit(self._background_surface, (0, 0))
+        else:
+            surface.blit(load_underwater_background(veil_alpha=108, size=size), (0, 0))
+        return True
+
+    def draw_foreground(self, surface: pygame.Surface) -> None:
+        """Render Level Selection header, cards, notifications, and controls."""
         self._draw_header(surface)
 
         for card in self.cards:
@@ -744,3 +753,8 @@ class LevelSelectionScreen(BaseScreen):
         self._draw_notification(surface)
         self.back_button.draw(surface)
         self._draw_footer_hint(surface)
+
+    def draw(self, surface: pygame.Surface) -> None:
+        """Render the complete Level Selection screen."""
+        self.draw_background(surface)
+        self.draw_foreground(surface)

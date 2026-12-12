@@ -178,6 +178,7 @@ class DisplayManager:
         self,
         win_size: tuple[int, int],
         virtual_size: tuple[int, int] = (settings.WINDOW_WIDTH, settings.WINDOW_HEIGHT),
+        horizontal_align: str = "center",
     ) -> tuple[float, int, int, int, int]:
         """Return (scale, offset_x, offset_y, scaled_w, scaled_h) for fixed-canvas screens."""
         win_w, win_h = win_size
@@ -185,7 +186,7 @@ class DisplayManager:
         scale = min(win_w / vw, win_h / vh)
         sw = max(1, int(round(vw * scale)))
         sh = max(1, int(round(vh * scale)))
-        ox = (win_w - sw) // 2
+        ox = 0 if horizontal_align == "left" else (win_w - sw) // 2
         oy = (win_h - sh) // 2
         return scale, ox, oy, sw, sh
 
@@ -194,9 +195,12 @@ class DisplayManager:
         pos: tuple[int, int],
         win_size: tuple[int, int],
         virtual_size: tuple[int, int] = (settings.WINDOW_WIDTH, settings.WINDOW_HEIGHT),
+        horizontal_align: str = "center",
     ) -> tuple[int, int]:
         """Convert physical window mouse position to 1200x800 virtual screen coords."""
-        scale, ox, oy, _, _ = self.get_virtual_transform(win_size, virtual_size)
+        scale, ox, oy, _, _ = self.get_virtual_transform(
+            win_size, virtual_size, horizontal_align=horizontal_align
+        )
         vx = int((pos[0] - ox) / max(1e-5, scale))
         vy = int((pos[1] - oy) / max(1e-5, scale))
         vx = max(0, min(virtual_size[0] - 1, vx))
@@ -227,16 +231,21 @@ class DisplayManager:
         self,
         dest_surface: pygame.Surface,
         virtual_surface: pygame.Surface,
+        horizontal_align: str = "center",
+        draw_backdrop: bool = True,
     ) -> None:
-        """Render a fixed-resolution virtual screen centered and crisp on dest_surface."""
+        """Render a fixed-resolution virtual screen scaled proportionally onto dest_surface."""
         win_size = dest_surface.get_size()
         if win_size == virtual_surface.get_size():
             dest_surface.blit(virtual_surface, (0, 0))
             return
 
         _, ox, oy, sw, sh = self.get_virtual_transform(
-            win_size, virtual_surface.get_size()
+            win_size,
+            virtual_surface.get_size(),
+            horizontal_align=horizontal_align,
         )
-        dest_surface.blit(self._get_backdrop(win_size), (0, 0))
+        if draw_backdrop:
+            dest_surface.blit(self._get_backdrop(win_size), (0, 0))
         scaled = pygame.transform.smoothscale(virtual_surface, (sw, sh))
         dest_surface.blit(scaled, (ox, oy))

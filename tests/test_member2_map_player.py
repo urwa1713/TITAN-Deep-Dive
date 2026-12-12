@@ -687,8 +687,9 @@ class TestObjectiveGuidance(unittest.TestCase):
         adapter.game_map.reveal_radius((7, 2), 4)
         snap = adapter.get_snapshot()
         self.assertEqual(snap.next_objective_label, "RESEARCH DATA")
-        self.assertEqual(snap.next_objective_direction, "NORTH-EAST")
-        self.assertEqual(snap.next_objective_distance, 11)
+        # Route from (2,8) goes north around the trench barrier before heading east.
+        self.assertEqual(snap.next_objective_direction, "NORTH")
+        self.assertEqual(snap.next_objective_distance, 15)
 
     def test_guidance_switches_to_extraction_only_after_unlock_and_discovery(self) -> None:
         adapter = GameplayAdapter(1)
@@ -704,7 +705,8 @@ class TestObjectiveGuidance(unittest.TestCase):
         adapter.game_map.reveal_radius(adapter.game_map.extraction_pos, 1)
         snap = adapter.get_snapshot()
         self.assertEqual(snap.next_objective_label, "EXTRACTION POINT")
-        self.assertEqual(snap.next_objective_direction, "EAST")
+        self.assertEqual(snap.next_objective_direction, "NORTH")
+        self.assertEqual(snap.next_objective_distance, 24)
 
 
 class TestLevelSelection(unittest.TestCase):

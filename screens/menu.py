@@ -21,6 +21,7 @@ from utils.helpers import get_project_root, load_font
 class MainMenuScreen(BaseScreen):
     """Main Menu screen featuring the animated GIF background and rounded glass panel."""
 
+    ui_horizontal_align: str = "left"
     NOTIFICATION_DURATION = 3.5
     DEFAULT_FRAME_DURATION_MS = 180
     MENU_PANEL_RECT = pygame.Rect(42, 86, 388, 586)
@@ -40,7 +41,11 @@ class MainMenuScreen(BaseScreen):
         self.hint_font = self._load_ui_font(("segoe ui semibold", "segoe ui"), 12, bold=False)
 
         # Load and pre-scale all animated GIF frames once at startup
-        self._bg_frames, self._bg_frame_durations = self._load_gif_frames()
+        default_size = (settings.WINDOW_WIDTH, settings.WINDOW_HEIGHT)
+        self._bg_frames, self._bg_frame_durations = self._load_gif_frames(default_size)
+        self._bg_frames_cache: dict[tuple[int, int], list[pygame.Surface]] = {
+            default_size: self._bg_frames
+        }
         self._bg_frame_index = 0
         self._bg_frame_elapsed = 0.0
         self._menu_anim_time = 0.0
@@ -48,17 +53,8 @@ class MainMenuScreen(BaseScreen):
             (18 + i * 137 % 1160, 88 + i * 83 % 650, 1 + i % 3)
             for i in range(28)
         ]
-        self._menu_light_surface = pygame.Surface(
-            (settings.WINDOW_WIDTH, settings.WINDOW_HEIGHT), pygame.SRCALPHA
-        )
-        self._menu_light_surface.set_alpha(42)
-        cx = settings.WINDOW_WIDTH * 3 // 4
-        pygame.draw.polygon(
-            self._menu_light_surface,
-            (116, 212, 224, 36),
-            [(cx - 180, 0), (cx + 180, 0), (cx + 420, settings.WINDOW_HEIGHT),
-             (cx - 20, settings.WINDOW_HEIGHT)],
-        )
+        self._menu_light_cache: dict[tuple[int, int], pygame.Surface] = {}
+        self._menu_light_surface = self._build_light_surface(default_size)
 
         # Pre-render the rounded transparent Deep Teal glass panel
         self._menu_panel_surface = self._build_menu_panel_surface()
@@ -94,14 +90,50 @@ class MainMenuScreen(BaseScreen):
             get_project_root(), "assets", "images", "main_menu_background.gif"
         )
 
-    def _load_gif_frames(self) -> tuple[list[pygame.Surface], list[float]]:
+    def _build_light_surface(self, target_size: tuple[int, int]) -> pygame.Surface:
+        """Build and cache a full-window translucent diagonal underwater light ray."""
+        cached = self._menu_light_cache.get(target_size)
+        if cached is not None:
+            return cached
+        w, h = target_size
+        light = pygame.Surface((w, h), pygame.SRCALPHA)
+        light.set_alpha(42)
+        cx = w * 3 // 4
+        dx = max(120, int(w * 0.15))
+        pygame.draw.polygon(
+            light,
+            (116, 212, 224, 36),
+            [(cx - dx, 0), (cx + dx, 0), (cx + dx * 2 + 60, h), (cx - 20, h)],
+        )
+        if len(self._menu_light_cache) >= 8:
+            self._menu_light_cache.clear()
+        self._menu_light_cache[target_size] = light
+        return light
+
+    def _get_gif_frames_for_size(
+        self, target_size: tuple[int, int]
+    ) -> list[pygame.Surface]:
+        """Return animated GIF frames cover-fitted proportionally to target_size."""
+        cached = self._bg_frames_cache.get(target_size)
+        if cached is not None:
+            return cached
+        frames, _ = self._load_gif_frames(target_size)
+        default_size = (settings.WINDOW_WIDTH, settings.WINDOW_HEIGHT)
+        if len(self._bg_frames_cache) >= 4:
+            self._bg_frames_cache = {default_size: self._bg_frames_cache[default_size]}
+        self._bg_frames_cache[target_size] = frames
+        return frames
+
+    def _load_gif_frames(
+        self, target_size: tuple[int, int] | None = None
+    ) -> tuple[list[pygame.Surface], list[float]]:
         """
         Load every frame of main_menu_background.gif using Pillow, apply
-        proportional LANCZOS cover-fit cropping to 1200x800, and cache
+        proportional LANCZOS cover-fit cropping to target_size, and cache
         each frame as a display-ready Pygame Surface.
         """
         gif_path = self._get_background_gif_path()
-        target_size = (settings.WINDOW_WIDTH, settings.WINDOW_HEIGHT)
+        target_size = target_size or (settings.WINDOW_WIDTH, settings.WINDOW_HEIGHT)
 
         if not os.path.isfile(gif_path):
             error = FileNotFoundError(
@@ -490,23 +522,31 @@ class MainMenuScreen(BaseScreen):
         )
         surface.blit(hint_panel, hint_bg.topleft)
 
-    def draw(self, surface: pygame.Surface) -> None:
-        """Render the animated GIF frame, rounded panel, buttons, and overlays."""
-        surface.blit(self._bg_frames[self._bg_frame_index], (0, 0))
-        sway = int(pygame.math.Vector2(
-            1.0, 0.0
-        ).rotate(self._menu_anim_time * 3.0).x * 12)
-        surface.blit(self._menu_light_surface, (sway, 0))
-        for index, (x, y, radius) in enumerate(self._menu_particles):
-            px = int((x + sway * (1 + radius) * 0.5) % settings.WINDOW_WIDTH)
-            py = int((y - self._menu_anim_time * (5 + radius) + index * 11) % settings.WINDOW_HEIGHT)
-            pygame.draw.circle(
-                surface,
-                (183, 210, 203, 88),
-                (px, py),
-                radius,
-            )
+    def draw_background(self, surface: pygame.Surface) -> bool:
+        """Render cover-fitted animated GIF background and lighting across the full surface."""
+        target_size = surface.get_size()
+        win_w, win_h = target_size
+        frames = self._get_gif_frames_for_size(target_size)
+        surface.blit(frames[self._bg_frame_index], (0, 0))
 
+        sway = int(
+            pygame.math.Vector2(1.0, 0.0).rotate(self._menu_anim_time * 3.0).x * 12
+        )
+        surface.blit(self._build_light_surface(target_size), (sway, 0))
+
+        sx_scale = win_w / settings.WINDOW_WIDTH
+        sy_scale = win_h / settings.WINDOW_HEIGHT
+        for index, (x, y, radius) in enumerate(self._menu_particles):
+            px = int((x * sx_scale + sway * (1 + radius) * 0.5) % max(1, win_w))
+            py = int(
+                (y * sy_scale - self._menu_anim_time * (5 + radius) + index * 11)
+                % max(1, win_h)
+            )
+            pygame.draw.circle(surface, (183, 210, 203, 88), (px, py), radius)
+        return True
+
+    def draw_foreground(self, surface: pygame.Surface) -> None:
+        """Render rounded menu panel, branding, buttons, notification, and footer."""
         panel_pos = (
             self.MENU_PANEL_RECT.x - self.PANEL_SHADOW_PAD,
             self.MENU_PANEL_RECT.y - self.PANEL_SHADOW_PAD,
@@ -520,3 +560,8 @@ class MainMenuScreen(BaseScreen):
 
         self._draw_notification(surface)
         self._draw_footer_hint(surface)
+
+    def draw(self, surface: pygame.Surface) -> None:
+        """Render the animated GIF frame, rounded panel, buttons, and overlays."""
+        self.draw_background(surface)
+        self.draw_foreground(surface)

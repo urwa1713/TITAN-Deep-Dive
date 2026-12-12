@@ -16,6 +16,7 @@ class BaseScreen:
     """Abstract base class for all application screens."""
 
     supports_native_resize: bool = False
+    ui_horizontal_align: str = "center"
 
     def __init__(self, screen_manager: "ScreenManager") -> None:
         """Store a reference to the managing ScreenManager instance."""
@@ -36,6 +37,14 @@ class BaseScreen:
     def update(self, delta_time: float) -> None:
         """Update screen state based on elapsed frame time in seconds."""
         pass
+
+    def draw_background(self, surface: pygame.Surface) -> bool:
+        """Render full-window background artwork; return True if handled separately."""
+        return False
+
+    def draw_foreground(self, surface: pygame.Surface) -> None:
+        """Render fixed-coordinate UI overlay onto a virtual surface."""
+        self.draw(surface)
 
     def draw(self, surface: pygame.Surface) -> None:
         """Render this screen onto the target Pygame display surface."""

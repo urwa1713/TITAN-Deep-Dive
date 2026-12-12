@@ -15,13 +15,15 @@ _BLOCKED_VALUES = {1, "rock", "wall", "#"}
 
 def _is_valid_passable(grid: list[list], coord: GridCoord) -> bool:
     """Return True if (col, row) lies within grid bounds and is passable."""
-    if not grid or not grid[0]:
+    if not grid:
         return False
     col, row = coord
-    rows, cols = len(grid), len(grid[0])
-    if not (0 <= row < rows and 0 <= col < cols):
+    if not (0 <= row < len(grid)):
         return False
-    return grid[row][col] not in _BLOCKED_VALUES
+    row_cells = grid[row]
+    if not row_cells or not (0 <= col < len(row_cells)):
+        return False
+    return row_cells[col] not in _BLOCKED_VALUES
 
 
 def _reconstruct_path(
@@ -62,30 +64,32 @@ def dfs(
             "execution_ms": (time.perf_counter() - t0) * 1000.0,
         }
 
-    stack: list[GridCoord] = [start]
+    stack: list[tuple[GridCoord, int]] = [(start, 0)]
     came_from: dict[GridCoord, GridCoord | None] = {start: None}
-    explored: set[GridCoord] = set()
-    visited_order: list[GridCoord] = []
+    explored: set[GridCoord] = {start}
+    visited_order: list[GridCoord] = [start]
+    steps: list[GridCoord] = [start]
 
-    found = False
-    while stack:
-        current = stack.pop()
-        if current in explored:
-            continue
-        explored.add(current)
-        visited_order.append(current)
-
-        if current == goal:
-            found = True
-            break
-
-        col, row = current
-        # Push in reverse direction order so Up, Right, Down, Left is explored first
-        for dc, dr in reversed(_DIRECTIONS):
-            neighbor = (col + dc, row + dr)
+    found = start == goal
+    while stack and not found:
+        current, dir_idx = stack[-1]
+        if dir_idx < len(_DIRECTIONS):
+            stack[-1] = (current, dir_idx + 1)
+            dc, dr = _DIRECTIONS[dir_idx]
+            neighbor = (current[0] + dc, current[1] + dr)
             if neighbor not in explored and _is_valid_passable(grid, neighbor):
+                explored.add(neighbor)
                 came_from[neighbor] = current
-                stack.append(neighbor)
+                visited_order.append(neighbor)
+                steps.append(neighbor)
+                if neighbor == goal:
+                    found = True
+                    break
+                stack.append((neighbor, 0))
+        else:
+            stack.pop()
+            if stack:
+                steps.append(stack[-1][0])
 
     path = _reconstruct_path(came_from, goal) if found else []
     path_cost = float(max(0, len(path) - 1)) if found else None
@@ -94,7 +98,7 @@ def dfs(
         "found": found,
         "path": path,
         "visited": visited_order,
-        "steps": list(visited_order),
+        "steps": steps,
         "nodes_explored": len(visited_order),
         "path_length": len(path),
         "cost": path_cost,

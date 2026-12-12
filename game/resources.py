@@ -15,8 +15,8 @@ class ResourceManager:
     OXYGEN_DRAIN_PER_SEC = 0.65
     BATTERY_DRAIN_PER_SEC = 0.32
     SONAR_BATTERY_COST = 8.0
-    HAZARD_DAMAGE = 18.0
-    PREDATOR_DAMAGE = 24.0
+    HAZARD_DAMAGE = 12.0
+    PREDATOR_DAMAGE = 16.0
     LOW_THRESHOLD = 25.0
 
     def __init__(self) -> None:
@@ -24,12 +24,14 @@ class ResourceManager:
         self.oxygen: float = float(settings.DEFAULT_OXYGEN)
         self.battery: float = float(settings.DEFAULT_BATTERY)
         self.hull: float = float(settings.DEFAULT_HEALTH)
+        self.last_damage_source: str | None = None
 
     def reset(self) -> None:
         """Restore Oxygen, Battery, and Hull Integrity to 100%."""
         self.oxygen = float(settings.DEFAULT_OXYGEN)
         self.battery = float(settings.DEFAULT_BATTERY)
         self.hull = float(settings.DEFAULT_HEALTH)
+        self.last_damage_source = None
 
     def update(self, delta_time: float) -> None:
         """Apply continuous time-based Oxygen and Battery consumption."""
@@ -47,9 +49,11 @@ class ResourceManager:
         self.battery = max(0.0, self.battery - cost)
         return True
 
-    def damage_hull(self, amount: float) -> float:
+    def damage_hull(self, amount: float, source: str | None = None) -> float:
         """Reduce hull integrity by amount and return updated hull percentage."""
         self.hull = max(0.0, self.hull - max(0.0, amount))
+        if amount > 0.0:
+            self.last_damage_source = source
         return self.hull
 
     def is_oxygen_depleted(self) -> bool:

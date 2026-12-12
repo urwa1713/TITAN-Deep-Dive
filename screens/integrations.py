@@ -292,6 +292,10 @@ class GameplaySnapshot:
     score: int | None = None
     outcome: str | None = None  # None, "complete", or "failed"
     failure_reason: str | None = None
+    damage_source: str | None = None
+    next_objective_label: str | None = None
+    next_objective_direction: str | None = None
+    next_objective_distance: int | None = None
 
 
 class GameplayAdapter:
@@ -354,6 +358,65 @@ class GameplayAdapter:
         self._feedback_message = message
         self._feedback_timer = duration
 
+    @staticmethod
+    def _direction_label(origin: GridCoord, target: GridCoord) -> str:
+        """Return a compass direction computed from real grid coordinates."""
+        dx = target[0] - origin[0]
+        dy = target[1] - origin[1]
+        horizontal = "EAST" if dx > 0 else "WEST" if dx < 0 else ""
+        vertical = "SOUTH" if dy > 0 else "NORTH" if dy < 0 else ""
+        if horizontal and vertical:
+            return f"{vertical}-{horizontal}"
+        if horizontal:
+            return horizontal
+        if vertical:
+            return vertical
+        return "HERE"
+
+    def _get_next_objective(self) -> tuple[str | None, str | None, int | None]:
+        """Find the nearest known, incomplete objective without exposing hidden targets."""
+        player_pos = self.player.position
+        known_data = []
+        known_researchers = []
+
+        if not self.missions.can_extract():
+            for coord in self.game_map.data_positions:
+                if coord in self.missions.collected_data:
+                    continue
+                explored = self.game_map.is_explored(*coord)
+                highlighted = self.game_map.sonar_highlighted.get(coord, 0.0) > 0.0
+                if explored or highlighted:
+                    known_data.append(("RESEARCH DATA", coord))
+
+            for coord in self.game_map.researcher_positions:
+                if coord in self.missions.rescued_researchers:
+                    continue
+                explored = self.game_map.is_explored(*coord)
+                highlighted = self.game_map.sonar_highlighted.get(coord, 0.0) > 0.0
+                if explored or highlighted:
+                    known_researchers.append(("STRANDED RESEARCHER", coord))
+        else:
+            extraction = self.game_map.extraction_pos
+            explored = self.game_map.is_explored(*extraction)
+            if explored:
+                known_data.append(("EXTRACTION POINT", extraction))
+
+        known = known_data if known_data else known_researchers
+        if not known:
+            return (None, None, None)
+
+        label, target = min(
+            known,
+            key=lambda item: abs(item[1][0] - player_pos[0])
+            + abs(item[1][1] - player_pos[1]),
+        )
+        distance = abs(target[0] - player_pos[0]) + abs(target[1] - player_pos[1])
+        return (
+            label,
+            self._direction_label(player_pos, target),
+            distance,
+        )
+
     def handle_event(self, event: Any) -> None:
         """Forward keydown events to player movement, interaction, and sonar."""
         import pygame
@@ -407,7 +470,13 @@ class GameplayAdapter:
             )
 
         if self.resources.hull < prev_hull:
-            self._set_feedback("WARNING: HULL DAMAGED!", duration=1.8)
+            source = self.resources.last_damage_source
+            if source == "HAZARD":
+                self._set_feedback("WARNING: THERMAL HAZARD DAMAGE!", duration=1.8)
+            elif source == "PREDATOR":
+                self._set_feedback("WARNING: PREDATOR ATTACK!", duration=1.8)
+            else:
+                self._set_feedback("WARNING: HULL DAMAGED!", duration=1.8)
 
         # Check win and loss conditions
         if self.missions.check_extraction(self.player.position):
@@ -427,6 +496,7 @@ class GameplayAdapter:
             threat_text, threat_danger = self.predators[0].get_threat_status(
                 self.player.position
             )
+        next_label, next_direction, next_distance = self._get_next_objective()
 
         return GameplaySnapshot(
             level_id=self.level_id,
@@ -460,4 +530,8 @@ class GameplayAdapter:
             can_extract=self.missions.can_extract(),
             outcome=self._outcome,
             failure_reason=self._failure_reason,
+            damage_source=self.resources.last_damage_source,
+            next_objective_label=next_label,
+            next_objective_direction=next_direction,
+            next_objective_distance=next_distance,
         )

@@ -74,3 +74,24 @@ pip install -r requirements.txt
 ```bash
 python main.py
 ```
+
+### Run in Visual Studio Code
+
+1. Open the project root folder in VS Code.
+2. Install the recommended **Python** extension if VS Code prompts you.
+3. In the VS Code terminal, create and populate the project virtual environment if
+   it does not already exist:
+
+   ```powershell
+   py -m venv .venv
+   .\.venv\Scripts\python.exe -m pip install -r requirements.txt
+   ```
+
+4. Press **F5** and choose **TITAN: Deep Dive** if prompted. The project is
+   configured to use `.venv` and run `main.py` from the project root.
+
+You can also run the game from the integrated terminal:
+
+```powershell
+.\.venv\Scripts\python.exe main.py
+```

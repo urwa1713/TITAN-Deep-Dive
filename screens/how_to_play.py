@@ -158,6 +158,12 @@ class HowToPlayScreen(BaseScreen):
         """Draw a card's Georgia title and divider, returning content start Y."""
         title_surf = self.fonts["card_title"].render(title, True, settings.UI_TITLE_TEXT)
         surface.blit(title_surf, (rect.x + 22, rect.y + 16))
+        pygame.draw.circle(
+            surface,
+            settings.UI_HOVER_ACCENT,
+            (rect.x + 12, rect.y + 26),
+            3,
+        )
         div_y = rect.y + 46
         pygame.draw.line(
             surface,

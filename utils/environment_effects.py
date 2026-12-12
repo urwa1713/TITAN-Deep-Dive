@@ -48,6 +48,7 @@ class UnderwaterEnvironment:
         self._biolum_far: pygame.Surface | None = None
         self._beacon_halo: pygame.Surface | None = None
         self._light_beam_surface: pygame.Surface | None = None
+        self._caustic_surface: pygame.Surface | None = None
 
         self._particle_sprites: dict[tuple[int, int], pygame.Surface] = {}
         self._distant_fish: list[list[float]] = []
@@ -252,6 +253,23 @@ class UnderwaterEnvironment:
         self._light_beam_surface = (
             beams.convert_alpha() if pygame.display.get_surface() is not None else beams
         )
+        caustics = pygame.Surface((w, h), pygame.SRCALPHA)
+        caustic_alpha = 22 if self._world_dims == (22, 17) else 30
+        for i in range(11):
+            cx = int((i + 0.5) * w / 11)
+            pygame.draw.arc(
+                caustics,
+                (116, 212, 224, caustic_alpha),
+                pygame.Rect(cx - 90, int(h * 0.05), 180, int(h * 0.42)),
+                math.radians(18),
+                math.radians(162),
+                2,
+            )
+        self._caustic_surface = (
+            caustics.convert_alpha()
+            if pygame.display.get_surface() is not None
+            else caustics
+        )
         if pygame.display.get_surface() is not None:
             for attr in (
                 "_sky_ocean_backdrop",
@@ -297,10 +315,21 @@ class UnderwaterEnvironment:
         w, h = self.viewport_rect.width, self.viewport_rect.height
         surf = pygame.Surface((w, h))
 
-        top_col = (16, 68, 94)
-        horizon_col = (24, 88, 114)
-        mid_floor_col = (10, 34, 48)
-        near_floor_col = (5, 16, 24)
+        if self._world_dims == (40, 28):
+            top_col = (13, 52, 74)
+            horizon_col = (20, 66, 78)
+            mid_floor_col = (28, 42, 48)
+            near_floor_col = (10, 16, 20)
+        elif self._world_dims == (30, 22):
+            top_col = (8, 48, 82)
+            horizon_col = (12, 62, 94)
+            mid_floor_col = (7, 27, 45)
+            near_floor_col = (3, 11, 22)
+        else:
+            top_col = (16, 68, 94)
+            horizon_col = (24, 88, 114)
+            mid_floor_col = (10, 34, 48)
+            near_floor_col = (5, 16, 24)
 
         hy = self.horizon_offset
         for y in range(h):
@@ -376,6 +405,14 @@ class UnderwaterEnvironment:
             surface.blit(self._sky_ocean_backdrop, (vx, vy))
 
         mid_shift_x = max(-110, min(110, raw_mid_x))
+
+        if self._caustic_surface is not None:
+            caustic_sway = int(math.sin(self._anim_time * 0.32) * 14)
+            surface.blit(
+                self._caustic_surface,
+                (vx + caustic_sway, vy),
+                special_flags=pygame.BLEND_RGBA_ADD,
+            )
 
         # 2. Submerged Research Beacon Tower Silhouette (independent parallax depth)
         if self._scaled_spire is not None:

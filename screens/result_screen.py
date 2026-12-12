@@ -40,6 +40,7 @@ class ResultScreen(BaseScreen):
 
         # Result state populated via on_enter(**kwargs)
         self.success: bool = True
+        self._anim_time: float = 0.0
         self.level_id: int = 1
         self.level_name: str = "SHALLOW DESCENT"
         self.duration_seconds: float = 0.0
@@ -156,6 +157,7 @@ class ResultScreen(BaseScreen):
 
     def on_enter(self, **kwargs) -> None:
         """Populate mission outcome and authentic session statistics."""
+        self._anim_time = 0.0
         self.success = bool(kwargs.get("success", True))
         self.level_id = int(kwargs.get("level_id", 1))
         self.level_name = str(kwargs.get("level_name", "SHALLOW DESCENT"))
@@ -203,6 +205,7 @@ class ResultScreen(BaseScreen):
 
     def update(self, delta_time: float) -> None:
         """Animate hover transitions for result screen buttons."""
+        self._anim_time += delta_time
         for btn in self.buttons:
             btn.update(delta_time)
 
@@ -245,6 +248,19 @@ class ResultScreen(BaseScreen):
         """Render the Mission Result screen."""
         surface.blit(self._background_surface, (0, 0))
         center_x = settings.WINDOW_WIDTH // 2
+        pulse = 0.5 + 0.5 * pygame.math.Vector2(
+            1.0, 0.0
+        ).rotate(self._anim_time * 32.0).x
+        outcome_color = (
+            settings.UI_HOVER_ACCENT if self.success else (216, 108, 96)
+        )
+        pygame.draw.circle(
+            surface,
+            (*outcome_color, 70),
+            (center_x, 34),
+            int(18 + 8 * pulse),
+            2,
+        )
 
         heading = "MISSION COMPLETE" if self.success else "MISSION FAILED"
         subtitle = (

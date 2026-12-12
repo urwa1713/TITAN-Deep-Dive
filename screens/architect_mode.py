@@ -432,6 +432,22 @@ class ArchitectModeScreen(BaseScreen):
                     pygame.draw.rect(
                         surface, settings.UI_HOVER_ACCENT, cell_rect, width=2, border_radius=5
                     )
+                elif coord == current_node:
+                    pygame.draw.rect(
+                        surface,
+                        settings.UI_PRIMARY_TEXT,
+                        cell_rect.inflate(-6, -6),
+                        width=2,
+                        border_radius=4,
+                    )
+                elif coord in path_set:
+                    pygame.draw.rect(
+                        surface,
+                        settings.UI_PRIMARY_TEXT,
+                        cell_rect.inflate(-8, -8),
+                        width=1,
+                        border_radius=3,
+                    )
                 else:
                     pygame.draw.rect(
                         surface,
@@ -531,7 +547,11 @@ class ArchitectModeScreen(BaseScreen):
 
         if self._run_result is not None and self._run_result.available:
             nodes_val = str(self._run_result.nodes_explored)
-            path_val = str(self._run_result.path_length)
+            path_val = (
+                f"{self._run_result.nodes_explored} reachable"
+                if alg.key == "flood_fill"
+                else str(self._run_result.path_length)
+            )
             cost_val = (
                 f"{self._run_result.path_cost:.1f}"
                 if self._run_result.path_cost is not None
@@ -555,8 +575,8 @@ class ArchitectModeScreen(BaseScreen):
 
         metrics = [
             ("Nodes Explored", nodes_val),
-            ("Path Length", path_val),
-            ("Path Cost", cost_val),
+            ("Reachable Region" if alg.key == "flood_fill" else "Path Length", path_val),
+            ("Not Applicable" if alg.key == "flood_fill" else "Path Cost", cost_val),
             ("Execution Time", time_val),
         ]
         for label, val in metrics:

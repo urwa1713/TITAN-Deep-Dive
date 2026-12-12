@@ -43,6 +43,22 @@ class MainMenuScreen(BaseScreen):
         self._bg_frames, self._bg_frame_durations = self._load_gif_frames()
         self._bg_frame_index = 0
         self._bg_frame_elapsed = 0.0
+        self._menu_anim_time = 0.0
+        self._menu_particles = [
+            (18 + i * 137 % 1160, 88 + i * 83 % 650, 1 + i % 3)
+            for i in range(28)
+        ]
+        self._menu_light_surface = pygame.Surface(
+            (settings.WINDOW_WIDTH, settings.WINDOW_HEIGHT), pygame.SRCALPHA
+        )
+        self._menu_light_surface.set_alpha(42)
+        cx = settings.WINDOW_WIDTH * 3 // 4
+        pygame.draw.polygon(
+            self._menu_light_surface,
+            (116, 212, 224, 36),
+            [(cx - 180, 0), (cx + 180, 0), (cx + 420, settings.WINDOW_HEIGHT),
+             (cx - 20, settings.WINDOW_HEIGHT)],
+        )
 
         # Pre-render the rounded transparent Deep Teal glass panel
         self._menu_panel_surface = self._build_menu_panel_surface()
@@ -318,6 +334,7 @@ class MainMenuScreen(BaseScreen):
 
     def update(self, delta_time: float) -> None:
         """Advance animated GIF playback, buttons, and notification timer."""
+        self._menu_anim_time += delta_time
         self._bg_frame_elapsed += delta_time
         current_duration = self._bg_frame_durations[self._bg_frame_index]
         while self._bg_frame_elapsed >= current_duration:
@@ -341,12 +358,19 @@ class MainMenuScreen(BaseScreen):
         """Render TITAN, DEEP DIVE, divider, and tagline inside the panel."""
         center_x = self.MENU_PANEL_RECT.centerx
 
+        title_glow = 28
+
         title_surface = self.title_font.render(
             "TITAN", True, settings.UI_PRIMARY_TEXT
         )
         title_rect = title_surface.get_rect(
             centerx=center_x, top=self.MENU_PANEL_RECT.y + 34
         )
+        glow_surface = self.title_font.render(
+            "TITAN", True, (*settings.UI_HOVER_ACCENT, title_glow)
+        )
+        surface.blit(glow_surface, title_rect.move(-2, 2))
+        surface.blit(glow_surface, title_rect.move(2, 2))
         surface.blit(title_surface, title_rect)
 
         subtitle_surface = self.subtitle_font.render(
@@ -469,6 +493,19 @@ class MainMenuScreen(BaseScreen):
     def draw(self, surface: pygame.Surface) -> None:
         """Render the animated GIF frame, rounded panel, buttons, and overlays."""
         surface.blit(self._bg_frames[self._bg_frame_index], (0, 0))
+        sway = int(pygame.math.Vector2(
+            1.0, 0.0
+        ).rotate(self._menu_anim_time * 3.0).x * 12)
+        surface.blit(self._menu_light_surface, (sway, 0))
+        for index, (x, y, radius) in enumerate(self._menu_particles):
+            px = int((x + sway * (1 + radius) * 0.5) % settings.WINDOW_WIDTH)
+            py = int((y - self._menu_anim_time * (5 + radius) + index * 11) % settings.WINDOW_HEIGHT)
+            pygame.draw.circle(
+                surface,
+                (183, 210, 203, 88),
+                (px, py),
+                radius,
+            )
 
         panel_pos = (
             self.MENU_PANEL_RECT.x - self.PANEL_SHADOW_PAD,

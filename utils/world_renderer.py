@@ -1,7 +1,7 @@
 """
 2.5D world and third-person submarine renderer for TITAN: Deep Dive.
 
-Transforms the authoritative 22x17 logical GameMap and entity positions into a
+Transforms the authoritative logical GameMap and entity positions into a
 depth-sorted, perspective-projected underwater scene viewed from behind the
 player's submarine, using pre-rendered textured rock monoliths, seabed flora,
 rear-view TITAN submarine artwork, and animated predator sprites at 60 FPS.
@@ -457,6 +457,23 @@ class WorldRenderer25D:
                 (sx - beam_scaled.get_width() // 2, sy + bob_y - beam_scaled.get_height() + int(22 * hero_scale)),
             )
 
+            # Soft hull-status halo: calm teal while healthy, amber/red under damage.
+            hull_ratio = max(0.0, min(1.0, snap.hull / 100.0))
+            halo_col = (
+                int(104 + (216 - 104) * (1.0 - hull_ratio)),
+                int(183 - (183 - 108) * (1.0 - hull_ratio)),
+                int(167 - (167 - 96) * (1.0 - hull_ratio)),
+                int(36 + 48 * (1.0 - hull_ratio)),
+            )
+            halo_r = max(58, int(92 * hero_scale))
+            pygame.draw.circle(
+                s,
+                halo_col,
+                (sx, sy + bob_y),
+                halo_r,
+                max(2, int(5 * hero_scale)),
+            )
+
             # Detailed textured rear-view submarine sprite with gentle bank tilt (cached)
             spr_w = max(90, ((int(self._sub_rear_sprite.get_width() * hero_scale) + 3) // 4) * 4)
             sub_key = (spr_w, fx)
@@ -704,6 +721,15 @@ class WorldRenderer25D:
             self._pred_scale_cache[pkey] = spr
 
         scaled = self._pred_scale_cache[pkey]
+        if chasing:
+            glow_r = max(18, int(scaled.get_width() * 0.58))
+            pygame.draw.circle(
+                surface,
+                (216, 108, 96),
+                (sx, sy + swim_bob),
+                glow_r,
+                max(2, int(4 * scale)),
+            )
         surface.blit(scaled, scaled.get_rect(center=(sx, sy + swim_bob)))
 
     def _draw_sonar_wave_25d(
@@ -765,7 +791,8 @@ class WorldRenderer25D:
         vis_cols = max(1, c1 - c0)
         vis_rows = max(1, r1 - r0)
         mw = vis_cols * cell + pad * 2
-        mh = vis_rows * cell + pad * 2
+        legend_h = 24
+        mh = vis_rows * cell + pad * 2 + legend_h
         mx = self.viewport_rect.x + 14
         my = self.viewport_rect.y + 14
 
@@ -778,8 +805,11 @@ class WorldRenderer25D:
             cell,
             len(game_map.explored),
             snap.player_pos,
+            snap.player_facing,
             pred_coords,
             snap.can_extract,
+            snap.research_data_collected,
+            snap.researchers_rescued,
         )
         if cache_key == self._tactical_cache_key and self._tactical_cache_surf is not None:
             surface.blit(self._tactical_cache_surf, (mx, my))
@@ -823,12 +853,37 @@ class WorldRenderer25D:
         if snap.player_pos is not None:
             pc, pr = snap.player_pos
             if c0 <= pc < c1 and r0 <= pr < r1:
+                px = pad + (pc - c0) * cell + cell // 2
+                py = pad + (pr - r0) * cell + cell // 2
                 pygame.draw.circle(
                     panel,
                     settings.UI_PRIMARY_TEXT,
-                    (pad + (pc - c0) * cell + cell // 2, pad + (pr - r0) * cell + cell // 2),
+                    (px, py),
                     max(3, cell // 2),
                 )
+                fx, fy = snap.player_facing
+                pygame.draw.line(
+                    panel,
+                    settings.UI_HOVER_ACCENT,
+                    (px, py),
+                    (px + fx * max(5, cell // 2), py + fy * max(5, cell // 2)),
+                    max(1, cell // 5),
+                )
+
+        legend_y = mh - legend_h + 7
+        legend_font = pygame.font.Font(None, 16)
+        legend_items = (
+            ("PLAYER", settings.UI_PRIMARY_TEXT),
+            ("DATA", settings.UI_HOVER_ACCENT),
+            ("THREAT", (216, 108, 96)),
+            ("WALL", (56, 76, 88)),
+        )
+        legend_x = pad
+        for label, color in legend_items:
+            pygame.draw.circle(panel, color, (legend_x + 4, legend_y + 5), 3)
+            text = legend_font.render(label, True, settings.UI_BODY_TEXT)
+            panel.blit(text, (legend_x + 10, legend_y))
+            legend_x += 10 + text.get_width() + 12
 
         self._tactical_cache_key = cache_key
         self._tactical_cache_surf = panel.convert_alpha() if pygame.display.get_surface() else panel

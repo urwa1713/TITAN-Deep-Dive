@@ -643,6 +643,54 @@ class GameplayScreen(BaseScreen):
         self.world_renderer._draw_tactical_map(surface, snap.game_map, snap)
         self.world_renderer.viewport_rect = self._viewport_rect
 
+    def _draw_persistent_minimap(
+        self, surface: pygame.Surface, snap: GameplaySnapshot
+    ) -> None:
+        """Render a small persistent known-map panel below the top HUD."""
+        if snap.game_map is None:
+            return
+        orig_rect = self.world_renderer.viewport_rect
+        minimap_rect = pygame.Rect(
+            14,
+            self._hud_bottom + 10,
+            min(260, max(220, self._win_size[0] // 5)),
+            min(200, max(150, self._win_size[1] // 5)),
+        )
+        self.world_renderer.viewport_rect = minimap_rect
+        self.world_renderer._draw_tactical_map(surface, snap.game_map, snap)
+        self.world_renderer.viewport_rect = orig_rect
+
+    def _draw_objective_guidance(
+        self, surface: pygame.Surface, snap: GameplaySnapshot
+    ) -> None:
+        """Draw real next-objective guidance from known logical map coordinates."""
+        rect = pygame.Rect(14, self._win_size[1] - 150, 318, 72)
+        panel = pygame.Surface(rect.size, pygame.SRCALPHA)
+        pygame.draw.rect(panel, (*settings.UI_PANEL, 205), panel.get_rect(), border_radius=12)
+        pygame.draw.rect(
+            panel,
+            (*settings.UI_HOVER_ACCENT, 205),
+            panel.get_rect(),
+            width=1,
+            border_radius=12,
+        )
+
+        if snap.next_objective_label and snap.next_objective_direction:
+            label = f"NEXT OBJECTIVE: {snap.next_objective_label}"
+            detail = (
+                f"DIRECTION: {snap.next_objective_direction}   "
+                f"DISTANCE: {snap.next_objective_distance} CELLS"
+            )
+        else:
+            label = "NEXT OBJECTIVE"
+            detail = "NO KNOWN OBJECTIVE. USE SONAR TO EXPLORE."
+
+        label_surf = self._render_cached("card_head", label, settings.UI_HOVER_ACCENT)
+        detail_surf = self._render_cached("card_val", detail, settings.UI_PRIMARY_TEXT)
+        panel.blit(label_surf, (12, 10))
+        panel.blit(detail_surf, (12, 34))
+        surface.blit(panel, rect.topleft)
+
     def _draw_bottom_overlays(
         self, surface: pygame.Surface, snap: GameplaySnapshot
     ) -> None:
@@ -732,6 +780,10 @@ class GameplayScreen(BaseScreen):
         # 2. Compact 2-row PUBG-style top HUD
         self._draw_top_hud_row1(surface, snap)
         self._draw_top_hud_row2(surface, snap)
+
+        # 2b. Persistent known-terrain minimap and real objective guidance
+        self._draw_persistent_minimap(surface, snap)
+        self._draw_objective_guidance(surface, snap)
 
         # 3. Optional M tactical grid map anchored safely below top HUD
         self._draw_tactical_map_safely(surface, snap)

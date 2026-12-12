@@ -18,9 +18,10 @@ class Predator:
     DETECTION_RANGE = 5.0
     LOSE_INTEREST_RANGE = 7.5
     ATTACK_RANGE = 1.1
-    PATROL_STEP_INTERVAL = 0.55
-    CHASE_STEP_INTERVAL = 0.34
-    ATTACK_COOLDOWN = 1.4
+    PATROL_STEP_INTERVAL = 0.8
+    CHASE_STEP_INTERVAL = 0.5
+    ATTACK_COOLDOWN = 1.8
+    SPAWN_GRACE_SECONDS = 3.0
     VISUAL_LERP_SPEED = 10.0
 
     def __init__(self, patrol_waypoints: list[GridCoord]) -> None:
@@ -37,6 +38,7 @@ class Predator:
         self.state: str = "PATROL"  # PATROL, CHASE, or RETURN
         self._step_timer: float = 0.0
         self._attack_cooldown: float = 0.0
+        self._spawn_grace_remaining: float = self.SPAWN_GRACE_SECONDS
         self.last_attack_hit: bool = False
 
     @property
@@ -54,6 +56,7 @@ class Predator:
         self.state = "PATROL"
         self._step_timer = 0.0
         self._attack_cooldown = 0.0
+        self._spawn_grace_remaining = self.SPAWN_GRACE_SECONDS
         self.last_attack_hit = False
 
     @staticmethod
@@ -108,6 +111,10 @@ class Predator:
         self.last_attack_hit = False
         if self._attack_cooldown > 0.0:
             self._attack_cooldown = max(0.0, self._attack_cooldown - delta_time)
+        if self._spawn_grace_remaining > 0.0:
+            self._spawn_grace_remaining = max(
+                0.0, self._spawn_grace_remaining - delta_time
+            )
 
         dist = self._euclidean_distance(self.position, player_pos)
 
@@ -118,8 +125,12 @@ class Predator:
             self.state = "RETURN"
 
         # Fair close-range attack
-        if dist <= self.ATTACK_RANGE and self._attack_cooldown <= 0.0:
-            resources.damage_hull(ResourceManager.PREDATOR_DAMAGE)
+        if (
+            self._spawn_grace_remaining <= 0.0
+            and dist <= self.ATTACK_RANGE
+            and self._attack_cooldown <= 0.0
+        ):
+            resources.damage_hull(ResourceManager.PREDATOR_DAMAGE, "PREDATOR")
             self._attack_cooldown = self.ATTACK_COOLDOWN
             self.last_attack_hit = True
 

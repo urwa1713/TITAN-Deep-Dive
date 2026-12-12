@@ -19,6 +19,16 @@ CELL_DATA = 4
 CELL_RESEARCHER = 5
 CELL_EXTRACTION = 6
 
+VALID_CELL_TYPES: frozenset[int] = frozenset({
+    CELL_WATER,
+    CELL_ROCK,
+    CELL_HAZARD,
+    CELL_START,
+    CELL_DATA,
+    CELL_RESEARCHER,
+    CELL_EXTRACTION,
+})
+
 
 class GameMap:
     """Represents the 2D underwater grid world for a TITAN mission."""
@@ -65,9 +75,25 @@ class GameMap:
         return self.grid[row][col]
 
     def set_cell(self, col: int, row: int, cell_type: int) -> None:
-        """Set the cell type at (col, row) when inside bounds."""
-        if self.in_bounds(col, row):
-            self.grid[row][col] = cell_type
+        """Validate cell_type, update grid at (col, row) if in bounds, and sync hazard metadata."""
+        if (
+            isinstance(cell_type, bool)
+            or not isinstance(cell_type, int)
+            or cell_type not in VALID_CELL_TYPES
+        ):
+            raise ValueError(f"Invalid cell type: {cell_type!r}")
+        if not self.in_bounds(col, row):
+            return
+
+        coord = (col, row)
+        prev_type = self.grid[row][col]
+        self.grid[row][col] = cell_type
+        if cell_type == CELL_HAZARD and coord not in self.hazard_positions:
+            self.hazard_positions.append(coord)
+        elif prev_type == CELL_HAZARD and cell_type != CELL_HAZARD:
+            self.hazard_positions = [
+                pos for pos in self.hazard_positions if pos != coord
+            ]
 
     def is_walkable(self, col: int, row: int) -> bool:
         """Return True if (col, row) is inside bounds and not a rock/wall."""
@@ -114,7 +140,9 @@ class GameMap:
     def reveal_radius(
         self, center: GridCoord, radius: int, highlight_duration: float = 0.0
     ) -> list[GridCoord]:
-        """Mark cells within Manhattan/Euclidean radius as explored."""
+        """Mark cells within Euclidean radius around center as explored."""
+        if radius < 0:
+            return []
         cx, cy = center
         newly_revealed: list[GridCoord] = []
         r_sq = radius * radius

@@ -519,9 +519,12 @@ class LevelSelectionScreen(BaseScreen):
                 "ABYSSAL TRENCH",
                 "Descend into a deeper underwater region. Navigate dangerous "
                 "terrain, avoid predators and manage limited survival resources.",
-                False,
-                lambda: self._show_notification(
-                    ["ABYSSAL TRENCH IS CURRENTLY LOCKED."]
+                True,
+                lambda: self.screen_manager.set_screen(
+                    "gameplay",
+                    level_id=2,
+                    level_name="ABYSSAL TRENCH",
+                    reset=True,
                 ),
             ),
             (
@@ -529,9 +532,12 @@ class LevelSelectionScreen(BaseScreen):
                 "COLLAPSED RESEARCH ZONE",
                 "Explore a damaged underwater research area, navigate unstable "
                 "terrain and prepare for difficult rescue operations.",
-                False,
-                lambda: self._show_notification(
-                    ["COLLAPSED RESEARCH ZONE IS CURRENTLY LOCKED."]
+                True,
+                lambda: self.screen_manager.set_screen(
+                    "gameplay",
+                    level_id=3,
+                    level_name="COLLAPSED RESEARCH ZONE",
+                    reset=True,
                 ),
             ),
         ]

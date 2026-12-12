@@ -65,12 +65,18 @@ class PlayerSubmarine:
         resources: ResourceManager,
     ) -> bool:
         """
-        Attempt a single-cell movement by (dx, dy).
+        Attempt a single-cell four-directional movement by (dx, dy).
 
         Updates submarine facing, blocks movement into rock/out-of-bounds
         cells, reveals surrounding cells, and applies hazard damage if entered.
         """
-        if dx == 0 and dy == 0:
+        if (
+            isinstance(dx, bool)
+            or isinstance(dy, bool)
+            or not isinstance(dx, int)
+            or not isinstance(dy, int)
+            or abs(dx) + abs(dy) != 1
+        ):
             return False
 
         self.facing = (dx, dy)
@@ -87,7 +93,7 @@ class PlayerSubmarine:
         game_map.reveal_radius((self.col, self.row), radius=2)
 
         if game_map.is_hazard(self.col, self.row) and self._hazard_cooldown <= 0.0:
-            resources.damage_hull(ResourceManager.HAZARD_DAMAGE)
+            resources.damage_hull(ResourceManager.HAZARD_DAMAGE, "HAZARD")
             self._hazard_cooldown = self.HAZARD_DAMAGE_COOLDOWN
 
         return True
@@ -139,7 +145,7 @@ class PlayerSubmarine:
 
         # Standing inside an active thermal hazard periodically damages hull
         if game_map.is_hazard(self.col, self.row) and self._hazard_cooldown <= 0.0:
-            resources.damage_hull(ResourceManager.HAZARD_DAMAGE)
+            resources.damage_hull(ResourceManager.HAZARD_DAMAGE, "HAZARD")
             self._hazard_cooldown = self.HAZARD_DAMAGE_COOLDOWN
 
         # Smooth visual interpolation between grid cells
